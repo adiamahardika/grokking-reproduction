@@ -56,7 +56,8 @@ class Block(nn.Module):
 class GrokkingTransformer(nn.Module):
     """Decoder-only Transformer; reads the answer off the final ('=') position."""
 
-    def __init__(self, vocab_size, seq_len=4, d_model=128, n_heads=4, n_layers=2):
+    def __init__(self, vocab_size, seq_len=4, d_model=128, n_heads=4, n_layers=2,
+                 init_scale=1.0):
         super().__init__()
         self.tok_emb = nn.Embedding(vocab_size, d_model)
         self.pos_emb = nn.Embedding(seq_len, d_model)
@@ -64,11 +65,16 @@ class GrokkingTransformer(nn.Module):
         self.ln_f = nn.LayerNorm(d_model)
         self.head = nn.Linear(d_model, vocab_size, bias=False)
         self.seq_len = seq_len
+        # Multiplier on the init std. Omnigrok (arXiv:2210.01117) identifies LARGE initial weight
+        # norm as a cause of grokking, and shows that shrinking init removes the delay entirely.
+        # The GPT-standard std=0.02 below is small, so init_scale is the main knob for lengthening
+        # the plateau: sweep 1 / 3 / 8 and expect steps-to-generalize to grow with it.
+        self.init_scale = init_scale
         self.apply(self._init)
 
     def _init(self, m):
         if isinstance(m, (nn.Linear, nn.Embedding)):
-            nn.init.normal_(m.weight, mean=0.0, std=0.02)
+            nn.init.normal_(m.weight, mean=0.0, std=0.02 * self.init_scale)
             if isinstance(m, nn.Linear) and m.bias is not None:
                 nn.init.zeros_(m.bias)
 
